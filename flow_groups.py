@@ -61,13 +61,22 @@ class Engine:
             if not left_only or y["left"]:
                 R.add_event(self.c, "bug_dropped", cd=y["tid"], note=why)
 
-    def groups_file(self, x, path):
-        """The full validator's non-critical groups (one per `## group NAME` section, its bugs as `- ` lines)."""
-        self.drop_bug_groups(x["item"], "a newer full validation replaces them")   # the slices' faults left and an
-        try:                                             # earlier pass's groups, whatever this pass found
-            text = open(path, errors="replace").read(200000) if path else ""
-        except OSError:
+    def groups_file(self, x, path, n=0):
+        """The full validator's non-critical groups (one per `## group NAME` section, its bugs as `- ` lines).
+        n is the validator's count: a list with fewer bug lines than that keeps the faults left waiting."""
+        if not self.do:
             return
+        try:
+            text = open(path, errors="replace").read(200000) if path else ""
+        except (OSError, ValueError):
+            text = ""
+        first = re.search(r"(?m)^##\s+group\s+", text)          # with sections, lines before the first do not count
+        listed = len(re.findall(r"(?m)^[^\S\n]*-[^\S\n]+\S", text[first.start() if first else 0:]))
+        for y in self.bug_groups(x["item"]):             # an earlier pass's groups go, whatever this pass found;
+            if listed >= n or not y["left"]:             # the slices' faults left only when the list covers them
+                R.add_event(self.c, "bug_dropped", cd=y["tid"], note="a newer full validation replaces them")
+        if listed < n:
+            R.add_event(self.c, "groups_short", cd=x["item"], note="noncritical=%d listed=%d" % (n, listed))
         parts = re.split(r"(?m)^##\s+group\s+", text)
         for k, part in enumerate(parts[1:], 1):
             name = part.splitlines()[0].strip() if part.strip() else "group%d" % k
@@ -89,7 +98,7 @@ class Engine:
                 if crit == 0 and non <= 10:
                     # >>> region B
                     f["groups"] = hb.get("groups")
-                    self.groups_file(x, f["groups"])
+                    self.groups_file(x, f["groups"], non)
                     # <<< region B
                     return True
                 return False
